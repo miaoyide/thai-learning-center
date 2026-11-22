@@ -14,7 +14,14 @@
 - 純前端：原生 JavaScript（ES modules）＋ Vite，**沒有後端**。
 - Firebase：Google 登入（Auth）＋ Firestore。設定在 `firebase-config.js`。
 - 部署：push 到 `main` 後由 `.github/workflows/deploy.yml` 自動建置並發佈到 GitHub Pages。
-- 開發伺服器：`.claude/launch.json` 的 `thai-cards`（`npm run dev`，port 5199）。
+- 開發伺服器：`.claude/launch.json` 的 `thai-cards`（`npm run dev`，port 5199）。測離線版要用 `thai-cards-build`（先 `npm run build`，再 `vite preview`，port 5200），開發模式不註冊 Service Worker。
+- **離線版（PWA）**：只保證字卡與文章離線可用，影片不用（使用者明確說過）。
+  - `public/sw.js`：安裝時從 `index.html` 找出引用的 `assets/`、`icons/` 檔案一起預先快取；網頁本身是網路優先、4 秒逾時用快取；其他同源檔案先用快取再背景更新。只處理同源與 Google 字型，Firestore／YouTube／Gemini 一律直接走網路。改了快取策略要遞增 `CACHE` 名稱。
+  - `public/manifest.webmanifest` 與 `public/icons/`（192、512 的 PNG，藍底白色「ก」）。
+  - Firestore 用 `initializeFirestore` ＋ `persistentLocalCache`，資料存在 IndexedDB。
+  - **寫入一律包 `settle()`**：Firestore 的寫入要等伺服器確認才完成，離線時會一直等；`settle()` 最多等 2 秒就放行，之後真的失敗才提醒。新增寫入時記得包。
+  - 離線時登入檢查不能依賴 `getIdTokenResult()`（權杖過期又無法更新會丟錯），改用 `user.metadata.lastSignInTime`。
+  - `#netBar`：離線時說明能用什麼，並顯示還沒同步的修改筆數（快照的 `hasPendingWrites`）。登入快滿一天會提醒盡快連網，因為規則會拒絕超過一天的寫入。
 - 沒有測試框架，驗證靠瀏覽器實際操作。
 
 ## 檔案
@@ -38,9 +45,9 @@
 
 - `cards`：`type`（`word` / `sentence`）、`thai`、`roman`、`english`、`detail`（Markdown）、`tags`、`weak`、`archived`、`misses`、`note`
 - `videos`：`title`、`origTitle`（找影片時的原文標題）、`url`、`videoId`、`cues`（`[{start, end, thai, roman, english}]`）、`tags`、`highlights`（`{words, patterns, skipped}`；單字與句型都有 `examples`，舊資料的單字可能沒有）
+- `articles`：`title`、`subtitle`、`body`（Markdown）、`tags`
 
 本集重點的呈現原則：**影片頁只顯示摘要**（文字、拼音、意思、一行用法）；例句只寫進加入後的字卡說明（`### 例句` 清單）。舊重點沒有單字例句時，加入字卡當下用 `wordExamples()` 一次補齊並存回影片。
-- `articles`：`title`、`subtitle`、`body`（Markdown）、`tags`
 
 單筆文件上限約 1 MB，影片儲存前會檢查字幕長度。
 

@@ -4,8 +4,10 @@ import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 import { initializeApp } from "firebase/app";
 import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signOut } from "firebase/auth";
-import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, query, orderBy, serverTimestamp, writeBatch, Timestamp }
-  from "firebase/firestore";
+import {
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, query, orderBy, serverTimestamp, writeBatch, Timestamp,
+} from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.js";
 import { buildCues, cuesToTranscript, extractVideoId } from "./subtitles.js";
 import { mountVideo } from "./video.js";
@@ -14,8 +16,24 @@ import { getYoutubeKey, setYoutubeKey, getSeen, markSeen, findCandidates, queryC
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getFirestore(app);
+// 離線版：資料存一份在這台裝置（IndexedDB），沒網路也能看字卡與文章；離線時的修改會在連上網路後自動同步
+const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 const $ = (id) => document.getElementById(id);
+
+// Firestore 的寫入要等伺服器確認才算完成，離線時會一直等下去。本機快取其實已經先更新了，
+// 所以最多等 2 秒就讓畫面繼續；之後真的被拒絕（例如登入超過一天）再提醒
+function settle(p, ms = 2000) {
+  let late = false;
+  const q = p.catch((err) => {
+    if (!late) throw err;
+    alert("有修改沒有同步成功：" + err.message + "\n（離線時做的修改，若連上網路時登入已超過一天會被拒絕，請重新登入後再改一次）");
+  });
+  return Promise.race([q, new Promise((r) => setTimeout(() => { late = true; r(); }, ms))]);
+}
+// 註冊 Service Worker：把網站本身存在裝置上，離線也能打開（只在正式版，開發時不快取）
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+}
 
 /* ---------- 語言（泰文／英文） ---------- */
 // 每筆資料都有 lang 欄位；沒有的舊資料一律視為泰文。欄位名稱沿用 thai／english：
@@ -33,7 +51,8 @@ try {
 } catch (e) {}
 const L = () => LANGS[lang];
 const langOf = (d) => d.lang || "th";
-const raw = { cards: [], videos: [], articles: [] }; // Firestore 回來的全部資料；畫面只用目前語言的那一份
+const raw = { cards: [], videos: [], articles: [] };
+const pendingWrites = { cards: 0, videos: 0, articles: 0 }; // 各集合在這台裝置上還沒同步到伺服器的筆數 // Firestore 回來的全部資料；畫面只用目前語言的那一份
 
 /* ---------- 狀態 ---------- */
 let cards = [];
@@ -349,9 +368,15 @@ $("langBtn").onclick = () => {
   applyAuthUI();
 };
 
-const watch = (name, label) =>
-  onSnapshot(query(collection(db, name), orderBy("createdAt", "desc")), (snap) => {
-    raw[name] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+const watch = (name, label) => {
+  let first = true;
+  return onSnapshot(query(collection(db, name), orderBy("createdAt", "desc")), { includeMetadataChanges: true }, (snap) => {
+    pendingWrites[name] = snap.docs.filter((d) => d.metadata.hasPendingWrites).length;
+    updateNetBar();
+    // 只有同步狀態改變（資料沒變）時不重畫，免得展開的卡片、捲動位置被打斷
+    if (!first && !snap.docChanges().length) return;
+    first = false;
+    raw[name] = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
     applyLang();
     render();
   }, (e) => {
@@ -362,6 +387,7 @@ const watch = (name, label) =>
     if (name === "cards") alert("讀取失敗：" + e.message);
     else console.warn(`${label}讀取失敗（Firestore 規則是否已加入 ${name}？）`, e);
   });
+};
 
 function startData() {
   stopData();
@@ -432,7 +458,10 @@ const sessionLeftMs = (authTime) => new Date(authTime).getTime() + SESSION_MS - 
 async function enforceSession(user) {
   clearTimeout(sessionTimer);
   if (!user) return true;
-  const left = sessionLeftMs((await user.getIdTokenResult()).authTime);
+  // 離線時權杖若已過期，getIdTokenResult 會因為無法更新而失敗；改用帳號記錄的上次登入時間（就是同一個時間）
+  let authTime = user.metadata.lastSignInTime;
+  try { authTime = (await user.getIdTokenResult()).authTime; } catch (e) {}
+  const left = sessionLeftMs(authTime);
   if (left <= 0) {
     await signOut(auth);
     $("loginMsg").textContent = "登入已超過 1 天，已自動登出，請重新登入。";
@@ -823,7 +852,7 @@ async function markQuiz(id, kind) {
   }
   Object.assign(c, data); // 先更新本地，畫面立即反應
   updateQuizMarks();
-  try { await updateDoc(doc(db, "cards", id), data); } catch (err) { alert("儲存失敗：" + err.message); }
+  try { await settle(updateDoc(doc(db, "cards", id), data)); } catch (err) { alert("儲存失敗：" + err.message); }
 }
 
 $("quiz").onclick = (e) => {
@@ -848,7 +877,7 @@ $("quiz").addEventListener("change", async (e) => { // 備註在離開輸入框�
   const note = e.target.value.trim();
   if (!c || (c.note || "") === note) return;
   c.note = note;
-  try { await updateDoc(doc(db, "cards", id), { note }); } catch (err) { alert("儲存失敗：" + err.message); }
+  try { await settle(updateDoc(doc(db, "cards", id), { note })); } catch (err) { alert("儲存失敗：" + err.message); }
 });
 
 function render() {
@@ -919,7 +948,7 @@ $("archiveBtn").onclick = async () => {
   const batch = writeBatch(db);
   items.forEach((c) => batch.update(doc(db, "cards", c.id), toArchive ? { archived: true, weak: false } : { archived: false }));
   try {
-    await batch.commit();
+    await settle(batch.commit());
     selected.clear();
   } catch (err) {
     alert("操作失敗：" + err.message);
@@ -957,7 +986,7 @@ $("delBtn").onclick = async () => {
   if (!items.length) return;
   const label = items.length === 1 ? `「${nameOf(items[0])}」` : `${items.length} ${UNIT[page]}`;
   if (!confirm(`刪除${label}？`)) return;
-  await Promise.all(items.map((c) => deleteDoc(doc(db, COLL[page], c.id))));
+  try { await settle(Promise.all(items.map((c) => deleteDoc(doc(db, COLL[page], c.id))))); } catch (err) { alert("刪除失敗：" + err.message); }
   selected.clear();
 };
 
@@ -1098,8 +1127,8 @@ $("form").onsubmit = async () => {
     weak: $("fArchived").checked ? false : $("fWeak").checked, // 封存的字卡不算需加強
     tags: cardTags.get(),
   };
-  if (editingId) await updateDoc(doc(db, "cards", editingId), data);
-  else await addDoc(collection(db, "cards"), { ...data, createdAt: serverTimestamp() });
+  if (editingId) await settle(updateDoc(doc(db, "cards", editingId), data));
+  else await settle(addDoc(collection(db, "cards"), { ...data, createdAt: serverTimestamp() }));
 };
 
 /* ---------- 匯出備份（JSON） ---------- */
@@ -1176,7 +1205,7 @@ $("importForm").onsubmit = async (e) => {
     rows.forEach((r, i) => batch.set(doc(collection(db, "cards")), {
       lang, type, ...r, detail: "", tags, createdAt: Timestamp.fromMillis(base - i),
     }));
-    await batch.commit();
+    await settle(batch.commit());
     $("importText").value = "";
     updateImportCount();
     $("importDlg").close();
@@ -1376,7 +1405,7 @@ $("smartForm").onsubmit = async (e) => {
       tags: r.tags, archived: false, weak: false,
       createdAt: Timestamp.fromMillis(base - i), // 依序遞減，列表就維持貼上的順序
     }));
-    await batch.commit();
+    await settle(batch.commit());
     $("smartDlg").close();
   } catch (err) {
     alert("新增失敗：" + err.message);
@@ -1549,7 +1578,7 @@ $("saForm").onsubmit = async (e) => {
   const btn = $("saSave");
   btn.disabled = true;
   try {
-    await addDoc(collection(db, "articles"), { lang, title, subtitle, body, tags: [], createdAt: serverTimestamp() });
+    await settle(addDoc(collection(db, "articles"), { lang, title, subtitle, body, tags: [], createdAt: serverTimestamp() }));
     $("smartArtDlg").close();
   } catch (err) {
     alert("新增失敗：" + err.message);
@@ -2083,9 +2112,28 @@ $("aform").onsubmit = async () => {
     body: $("aBody").value,
     tags: articleTags.get(),
   };
-  if (editingArticleId) await updateDoc(doc(db, "articles", editingArticleId), data);
-  else await addDoc(collection(db, "articles"), { ...data, createdAt: serverTimestamp() });
+  if (editingArticleId) await settle(updateDoc(doc(db, "articles", editingArticleId), data));
+  else await settle(addDoc(collection(db, "articles"), { ...data, createdAt: serverTimestamp() }));
 };
+
+/* ---------- 離線提示條：離線時說明能用什麼，並顯示還沒同步的修改筆數 ---------- */
+function updateNetBar() {
+  const bar = $("netBar");
+  const n = Object.values(pendingWrites).reduce((a, b) => a + b, 0);
+  const offline = !navigator.onLine;
+  bar.hidden = !offline && !n;
+  if (bar.hidden) return;
+  const parts = [offline ? "離線中：字卡與文章可以照常使用，影片需要網路" : "同步中"];
+  if (n) parts.push(`${n} 筆修改還沒同步`);
+  // 資料庫只接受登入未滿一天的寫入：快到期時提醒先連網，免得離線的修改上傳時被拒絕
+  const signIn = auth.currentUser?.metadata?.lastSignInTime;
+  if (n && signIn && sessionLeftMs(signIn) < 3 * 3600 * 1000) parts.push("登入快滿一天，請盡快連上網路同步");
+  bar.textContent = parts.join("，");
+  bar.classList.toggle("offline", offline);
+}
+addEventListener("online", updateNetBar);
+addEventListener("offline", updateNetBar);
+updateNetBar();
 
 /* ---------- 反白泰文 → 浮窗：發音 / 加入字卡（字卡說明、文章、影片字幕） ---------- */
 const selPop = $("selPop");
