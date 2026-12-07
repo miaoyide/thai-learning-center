@@ -1,25 +1,31 @@
 // 課程頁：30 天課程列表＋每一課（單字、對話、句型、小提醒、小測驗）。
-// 內容是固定的（course.js 大綱、lessons.js 每天的內容），不呼叫 API，離線也能用。
-// 完成狀態存在這台裝置的 localStorage（courseDone）。
+// 內容是固定的（各語言的大綱與每天內容，見 COURSES），不呼叫 API，離線也能用。
+// 完成狀態存在這台裝置的 localStorage（泰文 courseDone，其他語言 courseDone:<課程 id>）。
 import { COURSE } from "./course.js";
 import { LESSONS, TONE_LEGEND } from "./lessons.js";
+import { COURSE_JA } from "./course-ja.js";
+import { LESSONS_JA } from "./lessons-ja.js";
 
-const DONE_STORE = "courseDone";
+// 每種語言的課程。meaning：意思欄是什麼語言；legend：拼音符號說明
+export const COURSES = {
+  th: { ...COURSE, lessons: LESSONS, meaning: "英文", legend: { label: "聲調", items: TONE_LEGEND } },
+  ja: { ...COURSE_JA, lessons: LESSONS_JA, meaning: "中文", legend: { label: "拼音", items: [["ō ū ā ē", "長音，拉長念"], ["kk tt ss pp", "促音，停一拍"], ["n'", "ん，和後面分開念"]] } },
+};
 const QUIZ_N = 6;        // 每一課的小測驗題數
 const REVIEW_QUIZ_N = 10; // 複習日的綜合測驗題數
 
-const dayOf = (n) => COURSE.days.find((x) => x.day === n);
-// 能不能上：一般課要有內容；複習日要它涵蓋的每一課都有內容
-const ready = (d) => !!d && (d.review ? d.reviewDays.every((n) => LESSONS[n]) : !!LESSONS[d.day]);
 
-const loadDone = () => { try { return new Set(JSON.parse(localStorage.getItem(DONE_STORE) || "[]")); } catch { return new Set(); } };
-const saveDone = (s) => { try { localStorage.setItem(DONE_STORE, JSON.stringify([...s].sort((a, b) => a - b))); } catch {} };
+
+const doneKey = (c) => (c.lang === "th" ? "courseDone" : `courseDone:${c.id}`);
+const loadDoneOf = (c) => { try { return new Set(JSON.parse(localStorage.getItem(doneKey(c)) || "[]")); } catch { return new Set(); } };
+const saveDoneOf = (c, s) => { try { localStorage.setItem(doneKey(c), JSON.stringify([...s].sort((a, b) => a - b))); } catch {} };
+const readyIn = (c, d) => !!d && (d.review ? d.reviewDays.every((n) => c.lessons[n]) : !!c.lessons[d.day]);
 
 export const lessonTag = (day) => `Day ${day}`;
 // 首頁「繼續上課」：第一個有內容、還沒完成的一課
-export function nextLesson() {
-  const done = loadDone();
-  const d = COURSE.days.find((x) => ready(x) && !done.has(x.day));
+export function nextLesson(c) {
+  const done = loadDoneOf(c);
+  const d = c.days.find((x) => readyIn(c, x) && !done.has(x.day));
   return d ? { day: d.day, title: d.title, started: done.size > 0 } : null;
 }
 
@@ -31,9 +37,16 @@ const shuffle = (a) => {
   return a;
 };
 
-// ctx: { esc, ICON, canEdit(), has(thai), addCards([{ kind, thai, roman, english, lead, examples, day }]), onBack() }
-export function mountCourse(container, ctx) {
+// course：COURSES 裡的一個課程
+// ctx: { esc, ICON, speak(text), canEdit(), has(thai), addCards([{ kind, thai, roman, english, lead, examples, day }]), onOpen(day) }
+export function mountCourse(container, course, ctx) {
   const { esc, ICON } = ctx;
+  const COURSE = course, LESSONS = course.lessons;
+  const dayOf = (n) => COURSE.days.find((x) => x.day === n);
+  // 能不能上：一般課要有內容；複習日要它涵蓋的每一課都有內容
+  const ready = (d) => readyIn(course, d);
+  const loadDone = () => loadDoneOf(course);
+  const saveDone = (s) => saveDoneOf(course, s);
   let day = null;       // 正在看的那一課；null ＝課程列表
   let masked = false;   // 對話遮罩：只聽發音，點一句才顯示拼音與意思
   const shown = new Set(); // 遮罩時已點開的句子
@@ -69,7 +82,7 @@ export function mountCourse(container, ctx) {
   }
 
   /* ---------- 上方導覽與目標（一般課、複習日共用） ---------- */
-  const tonesHtml = () => `<div class="tones" title="拼音上的符號代表聲調">聲調　${TONE_LEGEND.map(([m, n]) => `<span><b>${m}</b> ${n}</span>`).join("")}</div>`;
+  const tonesHtml = () => `<div class="tones" title="拼音符號說明">${course.legend.label}　${course.legend.items.map(([m, n]) => `<span><b>${m}</b> ${n}</span>`).join("")}</div>`;
   function topHtml(d) {
     const prev = COURSE.days.filter((x) => x.day < day && ready(x)).pop();
     const next = COURSE.days.find((x) => x.day > day && ready(x));
@@ -199,14 +212,14 @@ export function mountCourse(container, ctx) {
   function quizHtml() {
     if (!quiz) {
       const review = dayOf(day).review;
-      return `<p class="muted">從${review ? "這一週所有" : "這一課的"}單字出 ${review ? REVIEW_QUIZ_N : QUIZ_N} 題：看英文選拼音，或聽發音選意思。</p><button data-act="quiz">開始測驗</button>`;
+      return `<p class="muted">從${review ? "這一週所有" : "這一課的"}單字出 ${review ? REVIEW_QUIZ_N : QUIZ_N} 題：看${course.meaning}選拼音，或聽發音選意思。</p><button data-act="quiz">開始測驗</button>`;
     }
     const right = quiz.qs.filter((q, i) => quiz.picks.get(i) === q.answer).length;
     const finished = quiz.picks.size === quiz.qs.length;
     return `<ol class="lquiz">${quiz.qs.map((q, i) => {
       const pick = quiz.picks.get(i);
       return `<li data-q="${i}">
-        <div class="lq">${q.listen ? `${sayBtn(q.word.thai)}<span class="muted">聽發音，選意思</span>` : `<b>${esc(q.word.english)}</b> <span class="muted">選出泰語拼音</span>`}</div>
+        <div class="lq">${q.listen ? `${sayBtn(q.word.thai)}<span class="muted">聽發音，選意思</span>` : `<b>${esc(q.word.english)}</b> <span class="muted">選出拼音</span>`}</div>
         <div class="lopts">${q.options.map((o) => {
           const cls = pick == null ? "" : o === q.answer ? " right" : o === pick ? " wrong" : "";
           return `<button data-opt="${esc(o)}" class="lopt${cls}" ${pick == null ? "" : "disabled"}>${esc(o)}</button>`;
@@ -285,5 +298,5 @@ export function mountCourse(container, ctx) {
     }
   };
 
-  return { open, render, get day() { return day; } };
+  return { open, render, lang: course.lang };
 }

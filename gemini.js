@@ -17,17 +17,38 @@ export const setGeminiKey = (v) => store.set(KEY_STORE, v.trim());
 export const getGeminiModel = () => (GEMINI_MODELS.includes(store.get(MODEL_STORE)) ? store.get(MODEL_STORE) : GEMINI_MODELS[0]);
 export const setGeminiModel = (v) => store.set(MODEL_STORE, v);
 
-// lang: "th"（泰文＋拼音＋英文）或 "en"（英文＋繁體中文）
+// 各語言寫進提示詞的說明。th：泰文＋拼音＋英文；ja：日文＋羅馬拼音＋繁體中文；en：英文＋繁體中文
+const LANG_INFO = {
+  th: {
+    name: "Thai", script: "in Thai script",
+    meaning: "a short English meaning", translation: "a natural English translation",
+    roman: "romanization the way Thai people actually pronounce it, with tone diacritics",
+    reads: ", and cannot read Thai script, so they rely on the romanization", readsShort: ", cannot read Thai script",
+    particles: " (ครับ, ค่ะ, นะ and the like)", endings: " such as นะครับ / ค่ะ", patternEx: ', for example "อยาก…" or "…ได้ไหม"',
+  },
+  ja: {
+    name: "Japanese", script: "in normal Japanese writing (kanji and kana)",
+    meaning: "a short meaning in Traditional Chinese (繁體中文)", translation: "a natural translation in Traditional Chinese (繁體中文)",
+    roman: "Hepburn romaji the way it is actually pronounced: macrons for long vowels (ō, ū, ā, ē), particles written as pronounced (wa, o, e), words separated by spaces",
+    reads: ", and cannot read kana yet (as a Chinese speaker they can guess kanji), so they rely on the romaji", readsShort: ", cannot read kana yet",
+    particles: " (ね, よ, です/ます endings and the like)", endings: " such as ね / よ / ですね", patternEx: ', for example "〜たい" or "〜てもいいですか"',
+  },
+  en: {
+    name: "English", script: "in English",
+    meaning: "a short meaning in Traditional Chinese (繁體中文)", translation: "a natural translation in Traditional Chinese (繁體中文)",
+    roman: "always an empty string", reads: "", readsShort: "", particles: "", endings: "", patternEx: `, for example "I'm about to …"`,
+  },
+};
+const info = (lang) => LANG_INFO[lang] || LANG_INFO.en;
+
+// lang: "th" / "ja" / "en"
 // duration：片長（秒，0＝不知道）；from：只轉寫這個時間點之後（接續補後半段時用）
 function buildPrompt(lang, duration = 0, from = 0) {
-  const spoken = lang === "th" ? "Thai" : "English";
-  const fields = lang === "th"
-    ? `- "text": the sentence exactly as spoken, in Thai script.
-- "roman": romanization of that sentence the way Thai people actually pronounce it, with tone diacritics.
-- "meaning": a natural English translation.`
-    : `- "text": the sentence exactly as spoken, in English.
-- "roman": always an empty string.
-- "meaning": a natural translation in Traditional Chinese (繁體中文).`;
+  const I = info(lang);
+  const spoken = I.name;
+  const fields = `- "text": the sentence exactly as spoken, ${I.script}.
+- "roman": ${lang === "en" ? "always an empty string" : `${I.roman}, for that sentence`}.
+- "meaning": ${I.translation}.`;
   return `Transcribe the spoken ${spoken} in this video for a language learner.
 
 Return JSON only, in this shape: {"cues":[{"t":"M:SS.s","text":"","roman":"","meaning":""}]}
@@ -35,7 +56,7 @@ Return JSON only, in this shape: {"cues":[{"t":"M:SS.s","text":"","roman":"","me
 Rules:
 - Listen to the audio and transcribe what is actually said, verbatim. Do not summarise, and do not skip any part of the video, from the first word to the last.
 - One cue per sentence or short phrase (roughly 2-8 seconds of speech), in order.
-- "t": the moment the first word of the cue starts being spoken, measured from the start of the video, as M:SS.s with tenths of a second (for example 0:12.4; H:MM:SS.s past one hour). Never earlier than the end of the previous cue: sentence-final particles${lang === "th" ? " such as นะครับ / ค่ะ" : ""} belong to the cue they end, not to the start of the next one.
+- "t": the moment the first word of the cue starts being spoken, measured from the start of the video, as M:SS.s with tenths of a second (for example 0:12.4; H:MM:SS.s past one hour). Never earlier than the end of the previous cue: sentence-final particles${info(lang).endings} belong to the cue they end, not to the start of the next one.
 ${fields}
 - Skip music, sound effects and speech in other languages. If nothing in ${spoken} is spoken, return {"cues":[]}.
 - No line breaks inside any value, no Markdown, no commentary.${duration ? `
@@ -250,13 +271,11 @@ const HL_SCHEMA = (() => {
 })();
 
 function buildHighlightPrompt(lang, transcript, known) {
-  const th = lang === "th";
-  const target = th ? "Thai" : "English";
-  const meaning = th ? "a short English meaning" : "a short meaning in Traditional Chinese (繁體中文)";
-  const roman = th ? "romanization the way Thai people actually pronounce it, with tone diacritics" : "always an empty string";
+  const I = info(lang);
+  const target = I.name, meaning = I.meaning, roman = I.roman;
   return `Below is the transcript of a short ${target} video (usually an interview or talk). Pick what is most worth learning from it for this learner.
 
-The learner: a native Chinese speaker (Traditional Chinese, Taiwan) at roughly elementary level in ${target}. They can get by stringing single words together, but cannot build proper sentences yet${th ? ", and cannot read Thai script, so they rely on the romanization" : ""}. They want everyday spoken ${target}, not textbook or formal language.
+The learner: a native Chinese speaker (Traditional Chinese, Taiwan) at roughly elementary level in ${target}. They can get by stringing single words together, but cannot build proper sentences yet${I.reads}. They want everyday spoken ${target}, not textbook or formal language.
 
 Return JSON only, in this shape:
 {"words":[{"text":"","roman":"","meaning":"","note":"","examples":[{"text":"","roman":"","meaning":""}]}],"patterns":[{"pattern":"","roman":"","meaning":"","explain":"","examples":[{"text":"","roman":"","meaning":""}]}]}
@@ -264,14 +283,14 @@ Return JSON only, in this shape:
 "words": 10-20 words or short fixed phrases (fewer if the transcript is short).
 - Choose by usefulness: words this learner will hear and need again and again in daily conversation, at or just above their level. Not the rarest or hardest words.
 - Every word must actually appear in the transcript. Give it in its basic dictionary form, in the same script as the transcript.
-- Skip names and proper nouns, numbers, pronouns, politeness particles${th ? " (ครับ, ค่ะ, นะ and the like)" : ""}, and everything in the "already known" list.
+- Skip names and proper nouns, numbers, pronouns, politeness particles${I.particles}, and everything in the "already known" list.
 - "roman": ${roman}. "meaning": ${meaning}, as used in this video.
 - "note": one short line in Traditional Chinese on how it is used or what it is easily confused with; empty string if there is nothing worth saying.
 - "examples": 2 sentences showing how the word is used. The first is the sentence from the transcript that contains it, quoted as it was said (trim it to the clause around the word if it is very long); the second is a new, short, everyday sentence made with words this learner would know. Each with "roman" and "meaning" as above.
 - Order them by usefulness, most useful first.
 
 "patterns": exactly 3 sentence patterns that native speakers use all the time in speech and that appear in this transcript.
-- "pattern": the reusable frame with "…" for the slot${th ? ', for example "อยาก…" or "…ได้ไหม"' : ', for example "I\'m about to …"'}. "roman": ${roman}. "meaning": ${meaning}.
+- "pattern": the reusable frame with "…" for the slot${I.patternEx}. "roman": ${roman}. "meaning": ${meaning}.
 - "explain": one or two sentences in Traditional Chinese: when people say this and what goes in the slot.
 - "examples": 3 sentences. The first is the sentence from the transcript that uses the pattern, quoted as it was said; the other two are new, short, everyday sentences made with words this learner would know. Each with "roman" and "meaning" as above.
 
@@ -332,11 +351,9 @@ const EX_SCHEMA = (() => {
 
 // words: [{thai, english}]；cues：這部影片的逐字稿（第一個例句從裡面引用）。回傳同樣順序的例句陣列（失敗的為 []）
 export async function wordExamples({ words, cues, lang, key = getGeminiKey(), model = getGeminiModel(), signal }) {
-  const th = lang === "th";
-  const target = th ? "Thai" : "English";
-  const meaning = th ? "a short English meaning" : "a short meaning in Traditional Chinese (繁體中文)";
-  const roman = th ? "romanization the way Thai people actually pronounce it, with tone diacritics" : "always an empty string";
-  const prompt = `A ${target} learner (Traditional Chinese speaker, elementary level${th ? ", cannot read Thai script" : ""}) is saving these words from a video to flashcards and needs example sentences to understand how each word is used.
+  const I = info(lang);
+  const target = I.name, meaning = I.meaning, roman = I.roman;
+  const prompt = `A ${target} learner (Traditional Chinese speaker, elementary level${I.readsShort}) is saving these words from a video to flashcards and needs example sentences to understand how each word is used.
 
 For each word return "examples": 2 sentences. The first is the sentence from the transcript below that contains the word, quoted as it was said (trim it to the clause around the word if it is very long; if the word is not in the transcript, write a natural everyday sentence instead). The second is a new, short, everyday sentence made with simple words. Each example has "text" (in ${target}), "roman" (${roman}) and "meaning" (${meaning}).
 
@@ -382,7 +399,7 @@ const RATE_SCHEMA = {
 // videos: [{ title, channel, description }]。回傳同樣順序的 [{ zh, kind, score }]（失敗的項目為 null）
 // 這是很簡單的分類工作，固定用最快的模型、不花時間思考，讓「找影片」不用等太久
 export async function rateVideos({ videos, lang, key = getGeminiKey(), model = "gemini-3.5-flash-lite", signal }) {
-  const target = lang === "th" ? "Thai" : "English";
+  const target = info(lang).name;
   const list = videos.map((v, i) => `${i}. ${v.title} | channel: ${v.channel} | ${oneLine(v.description).slice(0, 160)}`).join("\n");
   const prompt = `These are YouTube videos found for a language learner who wants to practise listening to everyday spoken ${target}. The learner is a Traditional Chinese speaker at elementary level and cannot read ${target} well, so they cannot judge the titles themselves.
 

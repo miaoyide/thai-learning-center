@@ -16,7 +16,7 @@ export const TONE_LEGEND = [
 ];
 
 const ex = ([thai, roman, english]) => ({ thai, roman, english });
-const expand = (c) => ({
+export const expand = (c) => ({
   words: c.words.map(([thai, roman, english, note = ""]) => ({ thai, roman, english, note })),
   dialogue: { scene: c.scene, people: c.people, lines: c.lines.map(([who, ...rest]) => ({ who, ...ex(rest) })) },
   patterns: c.patterns.map(([thai, roman, english, explain, examples]) => ({ thai, roman, english, explain, examples: examples.map(ex) })),

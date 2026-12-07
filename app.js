@@ -11,7 +11,7 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { buildCues, cuesToTranscript, extractVideoId } from "./subtitles.js";
 import { mountVideo } from "./video.js";
-import { mountCourse, nextLesson, lessonTag } from "./lesson.js";
+import { mountCourse, nextLesson, lessonTag, COURSES } from "./lesson.js";
 import { GEMINI_MODELS, getGeminiKey, setGeminiKey, getGeminiModel, setGeminiModel, transcribeYoutube, extractHighlights, rateVideos, wordExamples } from "./gemini.js";
 import { getYoutubeKey, setYoutubeKey, getSeen, markSeen, findCandidates, queryCount, getVideoSeconds } from "./youtube.js";
 
@@ -42,6 +42,7 @@ if ("serviceWorker" in navigator && import.meta.env.PROD) {
 const LANGS = {
   th: { name: "泰文", site: "泰語學習", tts: "th", term: "泰文", meaning: "英文", roman: true },
   en: { name: "英文", site: "英語學習", tts: "en", term: "英文", meaning: "中文", roman: false },
+  ja: { name: "日文", site: "日語學習", tts: "ja", term: "日文", meaning: "中文", roman: true },
 };
 let lang = "th";
 let langChosen = false; // 本次登入是否已選過語言（存在 sessionStorage，重新整理不會再問；登出就清掉）
@@ -109,6 +110,8 @@ const SKIP_IN_OWN_TEXT = /^(UL|OL|P|BLOCKQUOTE|TABLE|PRE|DIV|H[1-6]|LI)$/; // �
 const SAY_RUN = {
   th: /[฀-๿]+(?:[ \t]+[฀-๿]+)*/g,
   en: /[A-Za-z][A-Za-z0-9'’-]*(?:[,;:]?[ \t]+[A-Za-z][A-Za-z0-9'’-]*)*[.!?]?/g,
+  // 日文：含假名的一段（只有漢字的不算，才不會把中文說明當成日文）
+  ja: /[ぁ-ゟ゠-ヿ一-龯々〆、！？～]*[ぁ-ゟ゠-ヿ][ぁ-ゟ゠-ヿ一-龯々〆、。！？～]*/g,
 };
 function addSayButtons(html) {
   const tpl = document.createElement("template");
@@ -331,6 +334,12 @@ function applyLangUI() {
     ? "一行一筆：<code>泰文 | 羅馬拼音 | 英文</code>（也可用 Tab 分隔，可直接從試算表貼上）。泰文後面的詞性如 <code>(v)</code> 會自動移到英文後面。"
     : "一行一筆：<code>英文 | 中文</code>（也可用 Tab 分隔，可直接從試算表貼上）。英文後面的詞性如 <code>(v)</code> 會自動移到中文後面。";
   $("importText").placeholder = L().roman ? "นั่ง | nâng | sit\nยืน (v) | yuuen | stand" : "borrow (v) | 借\nCan I borrow some money? | 我可以借一點錢嗎？";
+  if (lang === "ja") {
+    $("importHint").innerHTML = "一行一筆：<code>日文 | 羅馬拼音 | 中文</code>（也可用 Tab 分隔，可直接從試算表貼上）。";
+    $("importText").placeholder = "食べる | taberu | 吃\nいくらですか | ikura desu ka | 多少錢？";
+  }
+  // 智慧貼上的提示詞目前只有泰文、英文版
+  $("smartBtn").hidden = (page !== "cards" && page !== "articles") || lang === "ja";
   $("search").placeholder = searchHint();
   document.querySelectorAll("#langPick [data-lang]").forEach((b) => b.classList.toggle("on", b.dataset.lang === lang));
 }
@@ -577,7 +586,7 @@ function go(p) {
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.page === p));
   $("typeTabs").hidden = p !== "cards"; // 單字／句子分頁只用於字卡
   $("importBtn").hidden = p !== "cards"; // 批次匯入只用於字卡
-  $("smartBtn").hidden = p !== "cards" && p !== "articles";
+  $("smartBtn").hidden = (p !== "cards" && p !== "articles") || lang === "ja"; // 智慧貼上的提示詞目前只有泰文、英文版
   $("findBtn").hidden = p !== "videos" || readOnly();
   $("archiveBtn").hidden = p !== "cards"; // 封存只用於字卡
   $("archiveHint").hidden = p !== "cards";
@@ -734,8 +743,8 @@ function renderHome() {
       <button data-act="quiz" title="從字卡隨機抽 5–10 張，只顯示英文">隨堂測驗</button>
       <button data-act="export" title="下載全部字卡、影片、文章（JSON 備份）">匯出備份</button>
     </div>
-    ${lang === "th" ? (() => {
-      const n = nextLesson();
+    ${COURSES[lang] ? (() => {
+      const n = nextLesson(COURSES[lang]);
       return `<div class="homecourse"><button data-go="${n ? `course/${n.day}` : "course"}">${n ? `${n.started ? "繼續上課" : "開始上課"}：Day ${n.day} ${esc(n.title)}` : "30 天課程"}</button></div>`;
     })() : ""}`;
 }
@@ -784,8 +793,9 @@ function renderArticles(q) {
 /* ---------- 30 天課程（內容在 course.js、lessons.js，畫面在 lesson.js） ---------- */
 let courseView = null;
 function renderCourse() {
-  if (lang !== "th") { $("course").innerHTML = "<p>目前只有泰語課程，切換到泰文就能看到。</p>"; return; }
-  courseView ??= mountCourse($("course"), {
+  const course = COURSES[lang];
+  if (!course) { $("course").innerHTML = `<p>目前沒有${L().name}課程（有泰文、日文課程）。</p>`; return; }
+  if (courseView?.lang !== lang) courseView = mountCourse($("course"), course, { // 換語言就換一份課程
     esc, ICON, speak: (t) => speak(t, 1),
     canEdit: () => !readOnly(),
     has: (t) => cards.some((c) => termClean(c.thai) === termClean(t)),
@@ -795,7 +805,7 @@ function renderCourse() {
       if (readOnly()) throw new Error("訪客模式不能新增字卡");
       for (const it of list) {
         await settle(addDoc(collection(db, "cards"), {
-          lang: "th", type: it.kind === "words" ? "word" : "sentence",
+          lang: course.lang, type: it.kind === "words" ? "word" : "sentence",
           thai: termClean(it.thai), roman: it.roman, english: it.english,
           detail: exampleDetail(it.lead, it.examples), tags: ["課程", lessonTag(it.day)],
           createdAt: serverTimestamp(),
@@ -1078,7 +1088,7 @@ function openDlg(c) {
   $("dlg").showModal();
 }
 // 泰文不用空白分詞，貼上時自動移除空白；英文要保留空白，只去掉頭尾
-const termClean = (s) => (lang === "th" ? stripSpaces(s) : s.trim());
+const termClean = (s) => (lang === "th" || lang === "ja" ? stripSpaces(s) : s.trim()); // 日文也不用空白分詞
 $("fThai").addEventListener("input", (e) => {
   if (e.isComposing || lang !== "th") return;
   const el = e.target;
@@ -2191,7 +2201,9 @@ function checkSelection() {
   if (!host) return hideSelPop();
   // 泰文版只取選取範圍內的泰文；英文版取整段選取文字（需含英文字母）
   const txt = sel.toString().replace(/\s+/g, " ").trim();
-  selThai = lang === "th" ? thaiOf(sel.toString()) : /[A-Za-z]/.test(txt) ? txt.slice(0, 300) : "";
+  selThai = lang === "th" ? thaiOf(sel.toString())
+    : lang === "ja" ? (/[ぁ-ヿ一-龯]/.test(txt) ? txt.slice(0, 300) : "")
+    : /[A-Za-z]/.test(txt) ? txt.slice(0, 300) : "";
   if (!selThai) return hideSelPop();
   $("selText").textContent = selThai;
   selPop.hidden = false;

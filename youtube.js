@@ -40,8 +40,20 @@ const QUERIES = {
     "Q&A get to know me",
     "apartment tour vlog",
   ],
+  ja: [
+    "街頭インタビュー",          // 街頭訪問
+    "日本人に聞いてみた",        // 問問日本人
+    "Easy Japanese 街頭インタビュー", // 有字幕的街訪頻道
+    "日常 vlog 一人暮らし",      // 一個人生活的日常 vlog
+    "モーニングルーティン",      // 早晨例行公事
+    "食べ歩き vlog",            // 邊走邊吃
+    "コンビニ 新商品 食べてみた", // 試吃便利商店新品
+    "カフェ巡り vlog",          // 咖啡廳巡禮
+    "雑談 ゆるトーク",          // 輕鬆閒聊
+    "Japanese street interview",
+  ],
 };
-const REGION = { th: ["th", "TH"], en: ["en", "US"] };
+const REGION = { th: ["th", "TH"], en: ["en", "US"], ja: ["ja", "JP"] };
 export const queryCount = (lang) => QUERIES[lang].length;
 
 async function get(path, params, key, signal) {
