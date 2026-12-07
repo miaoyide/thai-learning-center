@@ -12,6 +12,7 @@ import { firebaseConfig } from "./firebase-config.js";
 import { buildCues, cuesToTranscript, extractVideoId } from "./subtitles.js";
 import { mountVideo } from "./video.js";
 import { mountCourse, nextLesson, lessonTag, COURSES } from "./lesson.js";
+import { mountKana } from "./kana.js";
 import { GEMINI_MODELS, getGeminiKey, setGeminiKey, getGeminiModel, setGeminiModel, transcribeYoutube, extractHighlights, rateVideos, wordExamples } from "./gemini.js";
 import { getYoutubeKey, setYoutubeKey, getSeen, markSeen, findCandidates, queryCount, getVideoSeconds } from "./youtube.js";
 
@@ -565,8 +566,8 @@ function applyView() {
 }
 
 function go(p) {
-  let sub = null; // #course/3 → 課程第 3 天
-  if (p?.startsWith("course/")) { sub = +p.slice(7) || null; p = "course"; }
+  let sub = null; // #course/3 → 課程第 3 天；#course/kana → 五十音
+  if (p?.startsWith("course/")) { sub = p.slice(7) === "kana" ? "kana" : +p.slice(7) || null; p = "course"; }
   if (!PAGES.includes(p)) p = "home";
   if (readOnly() && p === "quiz") p = "home"; // 訪客不能做隨堂測驗
   if (p !== page) {
@@ -745,7 +746,7 @@ function renderHome() {
     </div>
     ${COURSES[lang] ? (() => {
       const n = nextLesson(COURSES[lang]);
-      return `<div class="homecourse"><button data-go="${n ? `course/${n.day}` : "course"}">${n ? `${n.started ? "繼續上課" : "開始上課"}：Day ${n.day} ${esc(n.title)}` : "30 天課程"}</button></div>`;
+      return `<div class="homecourse"><button data-go="${n ? `course/${n.day}` : "course"}">${n ? `${n.started ? "繼續上課" : "開始上課"}：Day ${n.day} ${esc(n.title)}` : "30 天課程"}</button>${COURSES[lang].intro ? `<button class="ghost" data-go="course/${COURSES[lang].intro.sub}">${esc(COURSES[lang].intro.title)}</button>` : ""}</div>`;
     })() : ""}`;
 }
 $("home").onclick = (e) => {
@@ -792,8 +793,15 @@ function renderArticles(q) {
 
 /* ---------- 30 天課程（內容在 course.js、lessons.js，畫面在 lesson.js） ---------- */
 let courseView = null;
+let kanaView = null;
 function renderCourse() {
   const course = COURSES[lang];
+  if (courseDay === "kana" && lang === "ja") { // 五十音和課程共用 #course，回課程時重新掛上課程
+    courseView = null;
+    kanaView ||= mountKana($("course"), { esc, ICON, speak: (t) => speak(t, 1), onBack: () => navigate("course") });
+    return kanaView.open();
+  }
+  if (courseDay === "kana") courseDay = null;
   if (!course) { $("course").innerHTML = `<p>目前沒有${L().name}課程（有泰文、日文課程）。</p>`; return; }
   if (courseView?.lang !== lang) courseView = mountCourse($("course"), course, { // 換語言就換一份課程
     esc, ICON, speak: (t) => speak(t, 1),

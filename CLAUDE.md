@@ -34,6 +34,7 @@
 | `course.js`、`course-ja.js` | 泰文／日文 30 天課程大綱（主題、情境、目標、找影片關鍵字；Day 7/14/21/28 是複習日） |
 | `lessons.js`、`lessons-w1〜w4.js` | 每一課的內容，**由 Claude 手寫**（不用 Gemini、不花額度、離線可用），30 天都寫好了。Day 1–3 在 `lessons.js` 用完整欄位，其他在 `lessons-w*.js` 用精簡陣列格式，由 `lessons.js` 轉換。拼音**一律標聲調**（中平不標、à 低、â 降、á 高、ǎ 升） |
 | `lessons-ja.js`、`lessons-ja1〜ja2.js` | 日語 30 天的內容，同樣由 Claude 手寫、精簡陣列格式（用 `lessons.js` 的 `expand()`）。`ja1` 是 Day 1–13、`ja2` 是 Day 15–30 |
+| `kana.js` | 五十音頁（`#course/kana`，日文課程列表最上面與首頁有入口，不算在 30 天裡）：平假名／片假名表（清音、濁音、拗音、外來語組合）、遮住拼音、點字看字源與例字、容易搞混的字、念法規則、可選範圍的測驗。片假名由平假名換算（Unicode 差 0x60）。和課程共用 `#course` 容器，`open()` 時接手 `onclick`，回課程時 `app.js` 會重新掛課程 |
 | `video.js` | 影片播放頁：YouTube 播放器、字幕跟播、播放控制、影片／閱讀模式、本集重點區塊 |
 | `gemini.js` | Gemini API：逐字稿生成（含停太早時接續）、本集重點挑選與「換一個」、單字例句、找影片時的標題翻譯與評分。各語言的提示詞差異集中在 `LANG_INFO` |
 | `youtube.js` | YouTube Data API：依預設關鍵字搜尋 3–5 分鐘的口語影片（`QUERIES` 有 th / en / ja 三組） |
@@ -80,7 +81,7 @@
 
 ## localStorage 鍵
 
-`lang`、`theme`、`mask`、`quizScope`、`videoRate`、`videoMode`、`geminiKey`、`geminiModel`、`youtubeKey`、`ytSeen`（推薦過、跳過的影片）、`ytPool`（候選池快取）、`videoJobs`（背景生成工作，用來顯示「已中斷」）、`newVideos`（標「新」的影片）、`courseDone`（泰文課程完成的天數，只存在這台裝置；其他課程是 `courseDone:<課程 id>`，例如 `courseDone:ja30`）。
+`lang`、`theme`、`mask`、`quizScope`、`videoRate`、`videoMode`、`geminiKey`、`geminiModel`、`youtubeKey`、`ytSeen`（推薦過、跳過的影片）、`ytPool`（候選池快取）、`videoJobs`（背景生成工作，用來顯示「已中斷」）、`newVideos`（標「新」的影片）、`courseDone`（泰文課程完成的天數，只存在這台裝置；其他課程是 `courseDone:<課程 id>`，例如 `courseDone:ja30`）、`kanaQuiz`（五十音測驗的字種與範圍）。
 
 讀寫一律包 try/catch。
 

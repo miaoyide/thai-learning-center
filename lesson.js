@@ -9,7 +9,7 @@ import { LESSONS_JA } from "./lessons-ja.js";
 // 每種語言的課程。meaning：意思欄是什麼語言；legend：拼音符號說明
 export const COURSES = {
   th: { ...COURSE, lessons: LESSONS, meaning: "英文", legend: { label: "聲調", items: TONE_LEGEND } },
-  ja: { ...COURSE_JA, lessons: LESSONS_JA, meaning: "中文", legend: { label: "拼音", items: [["ō ū ā ē", "長音，拉長念"], ["kk tt ss pp", "促音，停一拍"], ["n'", "ん，和後面分開念"]] } },
+  ja: { ...COURSE_JA, lessons: LESSONS_JA, intro: { sub: "kana", title: "五十音", desc: "還看不懂假名？先學平假名、片假名，附字源、例字與測驗" }, meaning: "中文", legend: { label: "拼音", items: [["ō ū ā ē", "長音，拉長念"], ["kk tt ss pp", "促音，停一拍"], ["n'", "ん，和後面分開念"]] } },
 };
 const QUIZ_N = 6;        // 每一課的小測驗題數
 const REVIEW_QUIZ_N = 10; // 複習日的綜合測驗題數
@@ -69,6 +69,7 @@ export function mountCourse(container, course, ctx) {
         <strong class="vtitle">${esc(COURSE.title)}</strong>
         <span class="muted">完成 ${[...done].filter((n) => ready(dayOf(n))).length} / ${total} 課（共 ${COURSE.days.length} 天）</span>
       </div>
+      ${COURSE.intro ? `<div class="cdays cintro"><button class="cday" data-sub="${COURSE.intro.sub}"><span class="cnum">入門</span><b>${esc(COURSE.intro.title)}</b><small>${esc(COURSE.intro.desc)}</small></button></div>` : ""}
       ${COURSE.weeks.map((w) => `
         <h3 class="cweek">${esc(w.title)}</h3>
         <div class="cdays">${COURSE.days.filter((d) => d.day >= w.from && d.day <= w.to).map((d) => {
@@ -266,6 +267,7 @@ export function mountCourse(container, course, ctx) {
     const b = e.target.closest("button");
     if (b?.classList.contains("say")) return; // 發音由 app.js 統一處理
     const act = b?.dataset.act;
+    if (b?.dataset.sub) return ctx.onOpen(b.dataset.sub);
     if (b?.dataset.day && !act) return ctx.onOpen(+b.dataset.day);
     if (act === "list") return ctx.onOpen(null);
     if (act === "go" && b.dataset.day) return ctx.onOpen(+b.dataset.day);
