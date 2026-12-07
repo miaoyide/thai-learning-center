@@ -29,6 +29,9 @@
 | 檔案 | 內容 |
 |---|---|
 | `app.js` | 主程式（約 2,200 行）：登入、語言切換、各頁列表、對話框、字卡、智慧貼上、文章、找影片、背景生成工作、反白浮窗 |
+| `lesson.js` | 課程頁：30 天課程列表、每一課（單字、對話＋遮罩、句型、小提醒、小測驗）、複習日（該週列表、句型總整理、10 題綜合測驗）、加入字卡、完成狀態 |
+| `course.js` | 30 天課程大綱（主題、情境、目標、找影片關鍵字；Day 7/14/21/28 是複習日） |
+| `lessons.js`、`lessons-w1〜w4.js` | 每一課的內容，**由 Claude 手寫**（不用 Gemini、不花額度、離線可用），30 天都寫好了。Day 1–3 在 `lessons.js` 用完整欄位，其他在 `lessons-w*.js` 用精簡陣列格式，由 `lessons.js` 轉換。拼音**一律標聲調**（中平不標、à 低、â 降、á 高、ǎ 升） |
 | `video.js` | 影片播放頁：YouTube 播放器、字幕跟播、播放控制、影片／閱讀模式、本集重點區塊 |
 | `gemini.js` | Gemini API：逐字稿生成（含停太早時接續）、本集重點挑選與「換一個」、單字例句、找影片時的標題翻譯與評分 |
 | `youtube.js` | YouTube Data API：依預設關鍵字搜尋 3–5 分鐘的口語影片 |
@@ -75,7 +78,7 @@
 
 ## localStorage 鍵
 
-`lang`、`theme`、`mask`、`quizScope`、`videoRate`、`videoMode`、`geminiKey`、`geminiModel`、`youtubeKey`、`ytSeen`（推薦過、跳過的影片）、`ytPool`（候選池快取）、`videoJobs`（背景生成工作，用來顯示「已中斷」）、`newVideos`（標「新」的影片）。
+`lang`、`theme`、`mask`、`quizScope`、`videoRate`、`videoMode`、`geminiKey`、`geminiModel`、`youtubeKey`、`ytSeen`（推薦過、跳過的影片）、`ytPool`（候選池快取）、`videoJobs`（背景生成工作，用來顯示「已中斷」）、`newVideos`（標「新」的影片）、`courseDone`（課程完成的天數，只存在這台裝置）。
 
 讀寫一律包 try/catch。
 

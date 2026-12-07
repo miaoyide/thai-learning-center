@@ -223,6 +223,45 @@ header h1 a { color:inherit; text-decoration:none; }
 .tile b { font-size:2rem; color:var(--accent); }
 .tile span { color:var(--muted); }
 .homeactions { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+.homecourse { margin-top:16px; }
+.homecourse button { padding:10px 18px; background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
+
+/* 30 天課程（lesson.js） */
+#course { max-width:960px; margin:0 auto; padding-bottom:40px; }
+.cweek { margin:18px 0 8px; font-size:1rem; color:var(--muted); }
+.cdays { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px; }
+.cday { display:flex; flex-direction:column; align-items:flex-start; gap:2px; padding:12px 14px; text-align:left; border-radius:10px; background:var(--card); }
+.cday .cnum { font-size:.8rem; color:var(--accent); font-weight:600; }
+.cday small { color:var(--muted); font-size:.8rem; line-height:1.4; }
+.cday.done { border-color:var(--accent); }
+.cday.review .cnum { color:var(--muted); }
+.cday:disabled { opacity:.55; cursor:default; }
+.cgoal { margin:8px 0 4px; padding:12px 15px; border-radius:10px; background:var(--card); display:grid; gap:4px; }
+.tones { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:.85rem; color:var(--muted); }
+.tones b { color:var(--roman); font-size:1rem; }
+.lsec { margin-top:18px; }
+.lsec > h3 { margin:0 0 6px; font-size:1.05rem; }
+.lsec > h3 small { color:var(--muted); font-weight:400; }
+.lscene { margin:0 0 8px; }
+.dbar { display:flex; gap:8px; margin-bottom:6px; }
+.dbar button.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+.dline { display:grid; grid-template-columns:9em minmax(0,1fr); gap:4px 12px; padding:8px 4px; border-bottom:1px solid var(--border); }
+.dline .dwho { font-size:.85rem; color:var(--muted); padding-top:.2em; }
+.dline.who-B .dwho { color:var(--accent); font-weight:600; }
+.dline .thai { font-size:1.1rem; }
+.dlines.masked .dline { cursor:pointer; }
+.dlines.masked .dline:not(.shown) :is(.roman, .english) { display:none; }
+.ltips { margin:0; padding-left:1.3em; display:grid; gap:4px; }
+.lquiz { margin:0 0 10px; padding-left:1.5em; display:grid; gap:14px; }
+.lq { margin-bottom:6px; }
+.lopts { display:flex; flex-wrap:wrap; gap:6px; }
+.lopt.right { background:#2f8a4a; border-color:#2f8a4a; color:#fff; opacity:1; }
+.lopt.wrong { background:var(--weak); border-color:var(--weak); color:#fff; opacity:1; }
+.lans { margin-top:4px; font-size:.85rem; }
+.lscore { margin:0 0 8px; }
+.lfoot { margin-top:24px; padding-top:12px; border-top:1px solid var(--border); }
+.lfoot button.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+@media (max-width:600px) { .dline { grid-template-columns:1fr; } }
 
 /* 文章 */
 .readerbar { position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:12px; padding:8px 0; background:var(--bg); }

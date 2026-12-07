@@ -11,6 +11,7 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { buildCues, cuesToTranscript, extractVideoId } from "./subtitles.js";
 import { mountVideo } from "./video.js";
+import { mountCourse, nextLesson, lessonTag } from "./lesson.js";
 import { GEMINI_MODELS, getGeminiKey, setGeminiKey, getGeminiModel, setGeminiModel, transcribeYoutube, extractHighlights, rateVideos, wordExamples } from "./gemini.js";
 import { getYoutubeKey, setYoutubeKey, getSeen, markSeen, findCandidates, queryCount, getVideoSeconds } from "./youtube.js";
 
@@ -67,7 +68,7 @@ let editingVideoId = null;
 let editingArticleId = null;
 let unsubs = [];
 
-const PAGES = ["home", "cards", "articles", "videos", "quiz"]; // quiz 不在導覽列，從首頁進入
+const PAGES = ["home", "course", "cards", "articles", "videos", "quiz"]; // quiz 不在導覽列，從首頁進入
 let quizIds = []; // 隨堂測驗目前抽到的字卡 id
 const quizResult = new Map(); // 本次測驗各題的標記：id → "ok" | "weak"
 let quizScope = "normal"; // 測驗抽題範圍：normal 一般（未封存）｜weak 需加強｜archived 封存｜all 全部
@@ -78,6 +79,7 @@ try {
 const inQuizScope = (c) => (quizScope === "weak" ? c.weak && !c.archived : quizScope === "archived" ? c.archived : quizScope === "all" ? true : !c.archived);
 const QUIZ_SCOPES = [["normal", "一般"], ["weak", "需加強"], ["archived", "封存"], ["all", "全部"]];
 let page = "home"; // 目前頁面
+let courseDay = null; // 課程頁正在看的那一天（null ＝課程列表）
 let viewing = null; // 列表頁內正在看的內容："video" | "article" | null
 let currentArticleId = null;
 let unmountVideo = null;
@@ -546,13 +548,16 @@ $("authBox").addEventListener("click", (e) => { if (e.target.closest("button")) 
 function applyView() {
   $("home").hidden = page !== "home";
   $("quiz").hidden = page !== "quiz";
-  $("browse").hidden = page === "home" || page === "quiz" || !!viewing;
+  $("course").hidden = page !== "course";
+  $("browse").hidden = ["home", "quiz", "course"].includes(page) || !!viewing;
   $("player").hidden = viewing !== "video";
   $("reader").hidden = viewing !== "article";
   $("selBar").hidden = selected.size === 0 || $("browse").hidden; // 只在列表頁顯示
 }
 
 function go(p) {
+  let sub = null; // #course/3 → 課程第 3 天
+  if (p?.startsWith("course/")) { sub = +p.slice(7) || null; p = "course"; }
   if (!PAGES.includes(p)) p = "home";
   if (readOnly() && p === "quiz") p = "home"; // 訪客不能做隨堂測驗
   if (p !== page) {
@@ -565,7 +570,9 @@ function go(p) {
   closeVideo();
   closeArticle();
   if (p === "quiz" && page !== "quiz") newQuiz(); // 每次進入測驗都重新抽題
+  const sameCourse = p === "course" && page === "course";
   page = p;
+  courseDay = p === "course" ? sub : null;
   syncMask();
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.page === p));
   $("typeTabs").hidden = p !== "cards"; // 單字／句子分頁只用於字卡
@@ -577,7 +584,7 @@ function go(p) {
   $("search").placeholder = searchHint();
   applyView();
   render();
-  scrollTo(0, 0);
+  if (!sameCourse || !courseDay) scrollTo(0, 0);
 }
 const navigate = (p) => (location.hash === `#${p}` ? go(p) : (location.hash = `#${p}`));
 $("nav").onclick = (e) => {
@@ -726,7 +733,11 @@ function renderHome() {
     <div class="homeactions">
       <button data-act="quiz" title="從字卡隨機抽 5–10 張，只顯示英文">隨堂測驗</button>
       <button data-act="export" title="下載全部字卡、影片、文章（JSON 備份）">匯出備份</button>
-    </div>`;
+    </div>
+    ${lang === "th" ? (() => {
+      const n = nextLesson();
+      return `<div class="homecourse"><button data-go="${n ? `course/${n.day}` : "course"}">${n ? `${n.started ? "繼續上課" : "開始上課"}：Day ${n.day} ${esc(n.title)}` : "30 天課程"}</button></div>`;
+    })() : ""}`;
 }
 $("home").onclick = (e) => {
   const t = e.target.closest("[data-go]");
@@ -768,6 +779,31 @@ function renderArticles(q) {
       </div>
     </div>`).join("") || "<p>還沒有文章。</p>";
   updateBar();
+}
+
+/* ---------- 30 天課程（內容在 course.js、lessons.js，畫面在 lesson.js） ---------- */
+let courseView = null;
+function renderCourse() {
+  if (lang !== "th") { $("course").innerHTML = "<p>目前只有泰語課程，切換到泰文就能看到。</p>"; return; }
+  courseView ??= mountCourse($("course"), {
+    esc, ICON, speak: (t) => speak(t, 1),
+    canEdit: () => !readOnly(),
+    has: (t) => cards.some((c) => termClean(c.thai) === termClean(t)),
+    onOpen: (day) => navigate(day ? `course/${day}` : "course"),
+    // 課程的單字／句型加入字卡：標籤「課程」＋「Day N」，句型的例句寫進說明
+    addCards: async (list) => {
+      if (readOnly()) throw new Error("訪客模式不能新增字卡");
+      for (const it of list) {
+        await settle(addDoc(collection(db, "cards"), {
+          lang: "th", type: it.kind === "words" ? "word" : "sentence",
+          thai: termClean(it.thai), roman: it.roman, english: it.english,
+          detail: exampleDetail(it.lead, it.examples), tags: ["課程", lessonTag(it.day)],
+          createdAt: serverTimestamp(),
+        }));
+      }
+    },
+  });
+  courseView.open(courseDay);
 }
 
 /* ---------- 隨堂測驗：從字卡隨機抽 5–10 張，只顯示英文；看完答案後可標記「記得了／需加強」並寫備註 ---------- */
@@ -882,6 +918,7 @@ $("quiz").addEventListener("change", async (e) => { // 備註在離開輸入框�
 
 function render() {
   if (page === "home") return renderHome();
+  if (page === "course") return renderCourse();
   if (page === "quiz") return renderQuiz();
   if (viewing === "article") renderReader(); // 編輯後立即更新閱讀中的內容
   const pool = poolOf();
