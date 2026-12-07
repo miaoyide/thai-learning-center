@@ -13,6 +13,7 @@ import { buildCues, cuesToTranscript, extractVideoId } from "./subtitles.js";
 import { mountVideo } from "./video.js";
 import { mountCourse, nextLesson, lessonTag, COURSES } from "./lesson.js";
 import { mountKana } from "./kana.js";
+import { ttsText } from "./tts-ja.js";
 import { GEMINI_MODELS, getGeminiKey, setGeminiKey, getGeminiModel, setGeminiModel, transcribeYoutube, extractHighlights, rateVideos, wordExamples } from "./gemini.js";
 import { getYoutubeKey, setYoutubeKey, getSeen, markSeen, findCandidates, queryCount, getVideoSeconds } from "./youtube.js";
 
@@ -1100,7 +1101,7 @@ function cardClick(e, el, masked) {
     return;
   }
   const c = cards.find((x) => x.id === el.dataset.id);
-  if (btn.dataset.act === "play1") speak(c.thai, 1);
+  if (btn.dataset.act === "play1") speak(ttsText(c.thai, c.roman, lang), 1);
 }
 
 /* ---------- 字卡對話框 ---------- */
@@ -2228,7 +2229,7 @@ function checkSelection() {
   if (!sel.rangeCount || sel.isCollapsed) return hideSelPop();
   const range = sel.getRangeAt(0);
   const node = range.commonAncestorContainer;
-  const host = (node.nodeType === 1 ? node : node.parentElement)?.closest(".detail, .cue, .hl");
+  const host = (node.nodeType === 1 ? node : node.parentElement)?.closest(".detail, .cue, .hl, .dline, .kex"); // 字卡說明、字幕、重點／課程單字、課程對話、五十音例字
   if (!host) return hideSelPop();
   // 泰文版只取選取範圍內的泰文；英文版取整段選取文字（需含英文字母）
   const txt = sel.toString().replace(/\s+/g, " ").trim();
@@ -2264,7 +2265,18 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideSelPop
 // 點浮窗按鈕時不要讓反白消失
 selPop.addEventListener("mousedown", (e) => e.preventDefault());
 
-$("selPlay").onclick = () => speak(selThai, 1);
+// 反白的字剛好是某張字卡或課程單字時，取它的拼音：日文含漢字的單字要靠拼音才念得對（見 tts-ja.js）
+function romanOf(text) {
+  const t = termClean(text);
+  const card = cards.find((c) => c.roman && termClean(c.thai) === t);
+  if (card) return card.roman;
+  for (const L of Object.values(COURSES[lang]?.lessons || {})) {
+    const hit = [...L.words, ...L.patterns].find((w) => termClean(w.thai) === t);
+    if (hit) return hit.roman;
+  }
+  return "";
+}
+$("selPlay").onclick = () => speak(ttsText(selThai, romanOf(selThai), lang), 1);
 $("selAdd").onclick = () => {
   if (readOnly()) return;
   const thai = selThai;

@@ -5,6 +5,7 @@ import { COURSE } from "./course.js";
 import { LESSONS, TONE_LEGEND } from "./lessons.js";
 import { COURSE_JA } from "./course-ja.js";
 import { LESSONS_JA } from "./lessons-ja.js";
+import { ttsText } from "./tts-ja.js";
 
 // 每種語言的課程。meaning：意思欄是什麼語言；legend：拼音符號說明
 export const COURSES = {
@@ -54,9 +55,10 @@ export function mountCourse(container, course, ctx) {
   let busy = false;
   let msg = "";
 
-  const sayBtn = (t) => `<button type="button" class="say" title="發音" data-say="${esc(t.replace(/…|\.{3}|—|\(.*?\)/g, " ").trim())}">${ICON.play}</button>`;
+  // 日文含漢字的單字改念拼音換成的假名（見 tts-ja.js）
+  const sayBtn = (t, r) => `<button type="button" class="say" title="發音" data-say="${esc(ttsText(t.replace(/\(.*?\)/g, " "), r, course.lang))}">${ICON.play}</button>`;
   const lineHtml = (e) => `
-    <div class="thai">${sayBtn(e.thai)}${esc(e.thai)}</div>
+    <div class="thai">${sayBtn(e.thai, e.roman)}${esc(e.thai)}</div>
     ${e.roman ? `<div class="roman">${esc(e.roman)}</div>` : ""}
     ${e.english ? `<div class="english">${esc(e.english)}</div>` : ""}`;
 
@@ -220,7 +222,7 @@ export function mountCourse(container, course, ctx) {
     return `<ol class="lquiz">${quiz.qs.map((q, i) => {
       const pick = quiz.picks.get(i);
       return `<li data-q="${i}">
-        <div class="lq">${q.listen ? `${sayBtn(q.word.thai)}<span class="muted">聽發音，選意思</span>` : `<b>${esc(q.word.english)}</b> <span class="muted">選出拼音</span>`}</div>
+        <div class="lq">${q.listen ? `${sayBtn(q.word.thai, q.word.roman)}<span class="muted">聽發音，選意思</span>` : `<b>${esc(q.word.english)}</b> <span class="muted">選出拼音</span>`}</div>
         <div class="lopts">${q.options.map((o) => {
           const cls = pick == null ? "" : o === q.answer ? " right" : o === pick ? " wrong" : "";
           return `<button data-opt="${esc(o)}" class="lopt${cls}" ${pick == null ? "" : "disabled"}>${esc(o)}</button>`;

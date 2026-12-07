@@ -1,4 +1,5 @@
 import { fmtTime } from "./subtitles.js";
+import { ttsText } from "./tts-ja.js";
 
 let ytReady;
 function loadYT() {
@@ -169,9 +170,9 @@ export function mountVideo(container, video, { esc, ICON, addCard, onBack, hl })
   let hlBusy = false;
   let hlMsg = "";
   // 發音按鈕沿用字卡說明裡的 .say（app.js 統一處理點擊）；句型裡的「…」不念
-  const sayBtn = (t) => `<button type="button" class="say" title="發音" data-say="${esc(t.replace(/…|\.{3}/g, " ").trim())}">${ICON.play}</button>`;
+  const sayBtn = (t, r) => `<button type="button" class="say" title="發音" data-say="${esc(ttsText(t, r, video.lang || "th"))}">${ICON.play}</button>`;
   const exHtml = (e) => `
-    <div class="thai">${sayBtn(e.thai)}${esc(e.thai)}</div>
+    <div class="thai">${sayBtn(e.thai, e.roman)}${esc(e.thai)}</div>
     ${e.roman ? `<div class="roman">${esc(e.roman)}</div>` : ""}
     ${e.english ? `<div class="english">${esc(e.english)}</div>` : ""}`;
   let swapping = ""; // 正在換的那一項，例如 "words:3"
