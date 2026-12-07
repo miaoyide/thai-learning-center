@@ -505,7 +505,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 /* ---------- 語音 ---------- */
-// 固定用 Google 翻譯的語音（依目前語言：泰語或英語；非官方網址，若失效改寫這個函式即可），所有裝置聽到的聲音一致。
+// 用 Google 翻譯的語音（依目前語言；載入失敗時改用瀏覽器內建語音；非官方網址，若失效改寫這個函式即可）。平常所有裝置聽到的聲音一致。
 let audio = null;
 let speakToken = 0;
 // 這個語音端點一次只能念短文字，長段落依空白切成小段，依序播放
@@ -524,9 +524,29 @@ function chunkText(text, max = 150) {
   if (cur) chunks.push(cur);
   return chunks;
 }
+// 備用：Google 語音載入失敗時（短時間點太多次會被暫時擋下、或離線），改用瀏覽器內建的語音。
+// 有該語言的內建語音才會成功；回傳是否有念。
+const synth = window.speechSynthesis;
+synth?.getVoices(); // 有些瀏覽器要先呼叫一次才會開始載入語音清單
+function speakLocal(text, rate) {
+  const voice = synth?.getVoices().find((v) => v.lang.toLowerCase().startsWith(L().tts));
+  if (!voice) return false;
+  try {
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = voice;
+    u.lang = voice.lang;
+    u.rate = rate;
+    synth.speak(u);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function speak(text, rate) {
   const token = ++speakToken; // 重新點擊時中斷前一次的連續播放
   if (audio) audio.pause();
+  synth?.cancel();
   const chunks = chunkText(text);
   const playAt = (i) => {
     if (token !== speakToken || i >= chunks.length) return;
@@ -534,7 +554,10 @@ function speak(text, rate) {
     audio.playbackRate = rate;
     audio.preservesPitch = true;
     audio.onended = () => playAt(i + 1);
-    audio.play().catch((e) => { if (token === speakToken) alert("語音播放失敗：" + e.message); });
+    audio.play().catch((e) => {
+      if (token !== speakToken) return;
+      if (!speakLocal(chunks.slice(i).join(" "), rate)) alert("語音播放失敗：" + e.message + "\n（Google 語音可能暫時擋下太頻繁的請求，稍等一下再試）");
+    });
   };
   playAt(0);
 }

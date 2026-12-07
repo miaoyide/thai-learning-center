@@ -77,7 +77,7 @@
 - 網站全域設了 `<meta name="referrer" content="no-referrer">`，所以金鑰**不能設「HTTP 參照網址」限制**。（YouTube 嵌入播放器的 iframe 單獨開啟 referrer。）
 - 每天 10,000 單位額度；`search` 一次 100 單位，換一批約 200–600 單位。
 
-**發音**：用 Google 翻譯的 TTS 網址（`app.js` 的 `speak()`），`.say` 按鈕統一由 document 層的點擊處理。
+**發音**：用 Google 翻譯的 TTS 網址（`app.js` 的 `speak()`）；短時間點太多次 Google 會暫時回非音訊內容（「no supported source」），這時改用瀏覽器內建語音 `speakLocal()`（Web Speech API，要有該語言的語音），都不行才跳錯誤。`.say` 按鈕統一由 document 層的點擊處理。
 
 ## localStorage 鍵
 
